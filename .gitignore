@@ -1,6 +1,9 @@
 # Build output
 /dist/
 *.syso
+
+# Generated winget manifests (scripts/new-winget-manifest.ps1)
+/manifests/
 *.exe
 *.exe~
 *.dll
