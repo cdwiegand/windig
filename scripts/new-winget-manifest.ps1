@@ -24,7 +24,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $id = 'WiegandTech.Dig'
-$manifestVersion = '1.10.0'
+$manifestVersion = '1.28.0'
 
 $sums = @{}
 foreach ($line in Get-Content $SumsFile) {
