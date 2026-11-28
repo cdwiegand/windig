@@ -14,6 +14,7 @@ import (
 	"math/big"
 	mathrand "math/rand"
 	"net"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -241,6 +242,15 @@ func exampleHandler() dns.HandlerFunc {
 
 type testOut struct {
 	stdout, stderr bytes.Buffer
+}
+
+var retriedTimeout = regexp.MustCompile(`(?m)^;; communications error to [^\n]*: timed out\n`)
+
+// answer returns stdout without retried-timeout lines. Some Windows machines
+// (security filters) drop the first UDP datagram of a new flow; dig's normal
+// retry recovers, but it logs the timeout. TestMainTimeout covers those lines.
+func (o *testOut) answer() string {
+	return retriedTimeout.ReplaceAllString(o.stdout.String(), "")
 }
 
 // testEnv returns an Env that never touches the real system's resolver config.

@@ -60,7 +60,7 @@ func TestMainShortAndMultipleQueries(t *testing.T) {
 		t.Fatalf("exit %d", code)
 	}
 	want := "www.example.test.\n192.0.2.1\n10 mail.example.test.\nwww.example.test.\n\"test-server\"\n"
-	if out.stdout.String() != want {
+	if out.answer() != want {
 		t.Errorf("short output\n got %q\nwant %q", out.stdout.String(), want)
 	}
 }
@@ -69,7 +69,7 @@ func TestMainNoAllAnswer(t *testing.T) {
 	p := startServer(t, exampleHandler())
 	var out testOut
 	runDig(t, testEnv(&out), &out, "@127.0.0.1", port(p), "+noall", "+answer", "example.test", "mx")
-	if got := out.stdout.String(); got != "example.test.\t\t3600\tIN\tMX\t10 mail.example.test.\n" {
+	if got := out.answer(); got != "example.test.\t\t3600\tIN\tMX\t10 mail.example.test.\n" {
 		t.Errorf("got %q", got)
 	}
 }
@@ -127,7 +127,7 @@ func TestMainSourceAddressUDP(t *testing.T) {
 	p := startServer(t, exampleHandler())
 	var out testOut
 	runDig(t, testEnv(&out), &out, "@127.0.0.1", port(p), "-b", "127.0.0.1", "+short", "www.example.test")
-	if out.stdout.String() != "192.0.2.1\n" {
+	if out.answer() != "192.0.2.1\n" {
 		t.Errorf("got %q", out.stdout.String())
 	}
 }
@@ -156,7 +156,7 @@ func TestMainSystemServersAndHostnameServer(t *testing.T) {
 	env := testEnv(&out)
 	env.SystemServers = func() ([]string, error) { return nil, errors.New("boom") }
 	runDig(t, env, &out, "-4", port(p), "+short", "www.example.test")
-	if out.stdout.String() != "192.0.2.1\n" {
+	if out.answer() != "192.0.2.1\n" {
 		t.Errorf("fallback to 127.0.0.1 failed: %q", out.stdout.String())
 	}
 
@@ -243,7 +243,7 @@ func TestMainTSIG(t *testing.T) {
 	env.Now = time.Now
 	env.ReadFile = os.ReadFile
 	runDig(t, env, &out, "@127.0.0.1", port(p), "-k", keyFile, "+short", "www.example.test")
-	if out.stdout.String() != "192.0.2.1\n" {
+	if out.answer() != "192.0.2.1\n" {
 		t.Errorf("-k query output %q", out.stdout.String())
 	}
 
@@ -322,7 +322,7 @@ func TestMainDNSOverTLS(t *testing.T) {
 	env := testEnv(&out)
 	env.TLSConfig = &tls.Config{RootCAs: pool}
 	runDig(t, env, &out, "@127.0.0.1", port(p), "+tls-hostname=dns.test", "+short", "www.example.test")
-	if out.stdout.String() != "192.0.2.1\n" {
+	if out.answer() != "192.0.2.1\n" {
 		t.Errorf("verified DoT output %q", out.stdout.String())
 	}
 
@@ -335,7 +335,7 @@ func TestMainDNSOverTLS(t *testing.T) {
 	env = testEnv(&out)
 	env.ReadFile = os.ReadFile
 	runDig(t, env, &out, "@127.0.0.1", port(p), "+tls-ca="+caFile, "+short", "www.example.test")
-	if out.stdout.String() != "192.0.2.1\n" {
+	if out.answer() != "192.0.2.1\n" {
 		t.Errorf("CA-file DoT output %q", out.stdout.String())
 	}
 
@@ -417,7 +417,7 @@ func TestMainDNSOverHTTPS(t *testing.T) {
 	env := testEnv(&out)
 	env.TLSConfig = &tls.Config{RootCAs: pool}
 	runDig(t, env, &out, "@127.0.0.1", "-p", portStr, "+https-get", "+tls-hostname=example.com", "+short", "-b", "127.0.0.1", "www.example.test")
-	if out.stdout.String() != "192.0.2.1\n" {
+	if out.answer() != "192.0.2.1\n" {
 		t.Errorf("DoH GET output %q", out.stdout.String())
 	}
 
@@ -588,7 +588,7 @@ func TestMainBatchFile(t *testing.T) {
 	if code != ExitUsage {
 		t.Errorf("batch with a bad line exit = %d, want %d", code, ExitUsage)
 	}
-	if out.stdout.String() != "192.0.2.1\n10 mail.example.test.\n" {
+	if out.answer() != "192.0.2.1\n10 mail.example.test.\n" {
 		t.Errorf("batch output %q", out.stdout.String())
 	}
 	mustContain(t, out.stderr.String(), "invalid query option: +bogus-option")
@@ -612,7 +612,7 @@ func TestMainDigrc(t *testing.T) {
 	env.ReadFile = os.ReadFile
 	env.HomeDir = func() (string, error) { return dir, nil }
 	runDig(t, env, &out, "@127.0.0.1", port(p), "www.example.test")
-	if out.stdout.String() != "192.0.2.1\n" {
+	if out.answer() != "192.0.2.1\n" {
 		t.Errorf(".digrc not applied: %q", out.stdout.String())
 	}
 
