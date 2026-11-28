@@ -125,6 +125,8 @@ couldn't be opened, `9` no reply from any server, `10` internal error.
 go test ./...                          # unit + local-server integration tests (offline)
 $env:WINDIG_LIVE_TESTS = '1'; go test -run Live -v ./internal/dig   # real-internet checks
 ./scripts/build.ps1 -Version 1.0.0     # dist/ zips + bare exes for amd64, arm64, 386
+./scripts/build.ps1 -Version 1.0.0 -Phase Build     # just dist/bin/<arch>/dig.exe (e.g. to sign)
+./scripts/build.ps1 -Version 1.0.0 -Phase Package   # zip + hash what's in dist/bin
 ```
 
 The tests start real UDP, TCP, DoT and DoH servers on loopback, so every transport,
@@ -132,7 +134,55 @@ The tests start real UDP, TCP, DoT and DoH servers on loopback, so every transpo
 without network access.
 
 Releases are cut by pushing a `vX.Y.Z` tag. The release workflow runs the tests,
-builds every architecture, publishes a GitHub release and generates the winget manifests.
+builds every architecture, signs the executables (once signing is set up, see below),
+publishes a GitHub release and generates the winget manifests.
+
+`build.ps1` embeds a Windows version resource (Properties → Details: product name,
+version, company) using [go-winres](https://github.com/tc-hib/go-winres) and the template in
+`cmd/dig/winres/winres.json`. If go-winres can't run locally, the build continues
+without it and prints a warning. Pass `-NoVersionInfo` to skip it on purpose. Releases
+use `-RequireVersionInfo`, so a release never ships without it.
+
+### Code signing
+
+Unsigned executables are blocked outright by Windows Smart App Control and get
+SmartScreen warnings, so releases are Authenticode-signed with
+[Azure Artifact Signing](https://learn.microsoft.com/azure/artifact-signing/) (formerly
+Trusted Signing). The release workflow builds first (`build.ps1 -Phase Build`), signs
+`dist/bin/*/dig.exe`, checks each signature, and only then zips and hashes
+(`-Phase Package`). The SHA-256 hashes on the release and in the winget manifests are
+therefore for the signed files.
+
+Signing turns on automatically once the `AZURE_SIGNING_ACCOUNT` variable is set. Until then,
+releases still publish, unsigned, with a warning in the workflow log. One-time setup:
+
+1. **Create an Artifact Signing account** in the Azure portal. Note its region's
+   endpoint, e.g. `https://eus.codesigning.azure.net/` for East US.
+2. **Complete identity validation** for the account (organization or individual,
+   subject to Microsoft's current eligibility rules). The certificate's subject comes from it.
+3. **Create a certificate profile** of type *Public Trust*.
+4. **Create a Microsoft Entra app registration** for GitHub Actions and add a
+   *federated credential*: scenario *GitHub Actions deploying Azure resources*,
+   organization `cdwiegand`, repository `windig`, entity type **Environment**, name `release`.
+   The release job runs in the `release` environment, so only it can request a token.
+5. **Grant the app the `Artifact Signing Certificate Profile Signer` role** on the
+   certificate profile (or the account).
+6. **In GitHub → Settings → Environments → `release`**, optionally limit deployment to
+   tags matching `v*`. Then add these variables (none are secrets):
+
+   | Variable | Value |
+   | --- | --- |
+   | `AZURE_CLIENT_ID` | App registration's application (client) ID |
+   | `AZURE_TENANT_ID` | Directory (tenant) ID |
+   | `AZURE_SUBSCRIPTION_ID` | Subscription that holds the signing account |
+   | `AZURE_SIGNING_ENDPOINT` | Endpoint from step 1 |
+   | `AZURE_SIGNING_ACCOUNT` | Artifact Signing account name |
+   | `AZURE_SIGNING_PROFILE` | Certificate profile name |
+
+To check a downloaded release, run `Get-AuthenticodeSignature .\dig.exe` in PowerShell.
+`Status` should be `Valid`. Smart App Control allows apps with a valid signature from a
+trusted certificate authority. SmartScreen reputation for a new certificate builds up
+over the first downloads.
 
 ## License
 

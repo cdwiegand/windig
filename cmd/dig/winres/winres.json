@@ -1,0 +1,38 @@
+{
+  "RT_MANIFEST": {
+    "#1": {
+      "0409": {
+        "identity": {
+          "name": "WiegandTech.Dig",
+          "version": "0.0.0.0"
+        },
+        "description": "DiG-compatible DNS lookup utility for Windows",
+        "minimum-os": "win10",
+        "long-path-aware": true
+      }
+    }
+  },
+  "RT_VERSION": {
+    "#1": {
+      "0000": {
+        "fixed": {
+          "file_version": "0.0.0.0",
+          "product_version": "0.0.0.0"
+        },
+        "info": {
+          "0409": {
+            "Comments": "https://github.com/cdwiegand/windig",
+            "CompanyName": "WiegandTech",
+            "FileDescription": "dig - DNS lookup utility (windig)",
+            "FileVersion": "0.0.0",
+            "InternalName": "dig",
+            "LegalCopyright": "Copyright (c) 2026 Chris Wiegand. MIT License.",
+            "OriginalFilename": "dig.exe",
+            "ProductName": "windig",
+            "ProductVersion": "0.0.0"
+          }
+        }
+      }
+    }
+  }
+}

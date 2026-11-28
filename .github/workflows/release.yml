@@ -6,10 +6,16 @@ on:
 
 permissions:
   contents: write
+  id-token: write   # OIDC token for azure/login (code signing)
 
 jobs:
   release:
     runs-on: windows-latest
+    # The Azure federated credential trusts this environment, so only jobs that
+    # run in it can sign. Restrict it to v* tags in the repository settings.
+    environment: release
+    env:
+      SIGNING_ENABLED: ${{ vars.AZURE_SIGNING_ACCOUNT != '' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
@@ -23,7 +29,63 @@ jobs:
         shell: pwsh
         run: |
           $version = '${{ github.ref_name }}'.TrimStart('v')
-          ./scripts/build.ps1 -Version $version
+          ./scripts/build.ps1 -Version $version -Phase Build -RequireVersionInfo
+
+      - name: Azure login
+        if: env.SIGNING_ENABLED == 'true'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Sign executables
+        if: env.SIGNING_ENABLED == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\dist\bin
+          files-folder-filter: exe
+          files-folder-recurse: true
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: windig (dig for Windows)
+          description-url: https://github.com/${{ github.repository }}
+          # Authenticate only with the Azure CLI session from azure/login.
+          exclude-azure-cli-credential: false
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+
+      - name: Verify signatures
+        if: env.SIGNING_ENABLED == 'true'
+        shell: pwsh
+        run: |
+          $bad = Get-ChildItem dist/bin -Recurse -Filter dig.exe | ForEach-Object {
+            $sig = Get-AuthenticodeSignature $_.FullName
+            Write-Host "$($_.FullName): $($sig.Status) $($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') { $_ }
+          }
+          if ($bad) { throw "Unsigned or invalid: $($bad.FullName -join ', ')" }
+
+      - name: Warn about unsigned release
+        if: env.SIGNING_ENABLED != 'true'
+        run: echo "::warning::Code signing is not configured (AZURE_SIGNING_ACCOUNT is unset); this release is unsigned and Smart App Control will block it."
+
+      - name: Package
+        shell: pwsh
+        run: |
+          $version = '${{ github.ref_name }}'.TrimStart('v')
+          ./scripts/build.ps1 -Version $version -Phase Package
 
       - name: Generate winget manifests
         shell: pwsh
@@ -49,8 +111,9 @@ jobs:
           path: manifests/
 
   # After the first version is accepted into microsoft/winget-pkgs, add a
-  # WINGET_TOKEN secret (a classic PAT with public_repo scope) and every later
-  # release opens its winget update PR automatically.
+  # WINGET_TOKEN secret (a classic PAT with public_repo scope) and set the
+  # WINGET_AUTO_UPDATE variable to true; later releases then open their winget
+  # update PR automatically.
   winget-update:
     needs: release
     runs-on: windows-latest
