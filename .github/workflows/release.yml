@@ -1,0 +1,71 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.x'
+
+      - name: Test
+        run: go test -count=1 ./...
+
+      - name: Build
+        shell: pwsh
+        run: |
+          $version = '${{ github.ref_name }}'.TrimStart('v')
+          ./scripts/build.ps1 -Version $version
+
+      - name: Generate winget manifests
+        shell: pwsh
+        run: |
+          $version = '${{ github.ref_name }}'.TrimStart('v')
+          ./scripts/new-winget-manifest.ps1 -Version $version
+          winget validate --manifest "manifests/w/WiegandTech/Dig/$version"
+        continue-on-error: true   # winget may be missing on the runner; validation is advisory
+
+      - name: Create GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create '${{ github.ref_name }}' `
+            dist/*.zip dist/dig_*.exe dist/SHA256SUMS.txt `
+            --title '${{ github.ref_name }}' --generate-notes
+
+      - name: Upload winget manifests
+        uses: actions/upload-artifact@v4
+        with:
+          name: winget-manifests
+          path: manifests/
+
+  # After the first version is accepted into microsoft/winget-pkgs, add a
+  # WINGET_TOKEN secret (a classic PAT with public_repo scope) and every later
+  # release opens its winget update PR automatically.
+  winget-update:
+    needs: release
+    runs-on: windows-latest
+    if: ${{ vars.WINGET_AUTO_UPDATE == 'true' }}
+    steps:
+      - name: Submit winget update
+        shell: pwsh
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          $version = '${{ github.ref_name }}'.TrimStart('v')
+          $base = "https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }}"
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          ./wingetcreate.exe update WiegandTech.Dig --version $version `
+            --urls "$base/dig_${version}_windows_amd64.zip|x64" `
+                   "$base/dig_${version}_windows_arm64.zip|arm64" `
+                   "$base/dig_${version}_windows_386.zip|x86" `
+            --submit --token $env:WINGET_TOKEN
